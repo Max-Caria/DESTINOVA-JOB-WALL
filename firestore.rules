@@ -1,0 +1,179 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId}
+    // Fields:
+    //   - id: string (required)
+    //   - role: string (required, 'talent', 'dmo', 'admin')
+    //   - name: string (required)
+    //   - email: string (required)
+    //   - subscription_tier: string (required, 'free', 'pro', 'enterprise')
+    //   - usage_stats: map (required, jobs_posted_month, web_searches_month)
+    //   - organization: string (optional)
+    //   - cv_file: string (optional)
+    //   - cv_template: string (optional)
+    //   - bio: string (optional)
+    //   - cover_letter: string (optional)
+    //   - skills: list (optional)
+    //   - saved_jobs: list (optional)
+    //
+    // Collection: jobs
+    // Document ID: {jobId}
+    // Fields:
+    //   - id: string (required)
+    //   - title_translated: string (required)
+    //   - title_official: string (required)
+    //   - organization: string (required)
+    //   - location: string (required)
+    //   - type: string (required)
+    //   - salary_range: string (optional)
+    //   - tags: list (required)
+    //   - posted_ago: string (optional)
+    //   - destinova_tip: string (optional)
+    //   - is_hot: boolean (optional)
+    //   - source: string (optional)
+    //   - external_link: string (optional)
+    //   - is_premium: boolean (optional)
+    //   - status: string (optional, 'published', 'draft')
+    //   - created_at: string (optional)
+    //   - authorId: string (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.authorId;
+    }
+
+    function uidUnchanged() {
+      return !('id' in request.resource.data) || request.resource.data.id == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('id' in request.resource.data) || request.resource.data.id == resource.data.id;
+    }
+
+    function authorIdUnchanged() {
+      return !('authorId' in request.resource.data) || request.resource.data.authorId == request.auth.uid;
+    }
+
+    function authorIdNotModified() {
+      return !('authorId' in request.resource.data) || request.resource.data.authorId == resource.data.authorId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
+          (request.auth.token.email == "max@intellitalia.it" && request.auth.token.email_verified == true)
+        );
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.role in ['talent', 'dmo', 'admin'] &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             isValidEmail(data.email) &&
+             data.subscription_tier in ['free', 'pro', 'enterprise'] &&
+             data.usage_stats is map &&
+             data.usage_stats.keys().hasAll(['jobs_posted_month', 'web_searches_month']) &&
+             data.usage_stats.jobs_posted_month is number &&
+             data.usage_stats.web_searches_month is number &&
+             (!('organization' in data) || (data.organization is string && data.organization.size() < 200)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() < 2000)) &&
+             (!('skills' in data) || (data.skills is list && data.skills.size() <= 50)) &&
+             (!('saved_jobs' in data) || (data.saved_jobs is list && data.saved_jobs.size() <= 100));
+    }
+
+    function isValidJob(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.title_translated is string && data.title_translated.size() > 0 && data.title_translated.size() < 200 &&
+             data.title_official is string && data.title_official.size() > 0 && data.title_official.size() < 200 &&
+             data.organization is string && data.organization.size() > 0 && data.organization.size() < 200 &&
+             data.location is string && data.location.size() > 0 && data.location.size() < 200 &&
+             data.type is string && data.type.size() > 0 && data.type.size() < 100 &&
+             data.tags is list && data.tags.size() <= 20 &&
+             data.authorId is string && data.authorId.size() > 0 && data.authorId.size() < 100 &&
+             (!('salary_range' in data) || (data.salary_range is string && data.salary_range.size() < 100)) &&
+             (!('posted_ago' in data) || (data.posted_ago is string && data.posted_ago.size() < 100)) &&
+             (!('destinova_tip' in data) || (data.destinova_tip is string && data.destinova_tip.size() < 1000)) &&
+             (!('is_hot' in data) || data.is_hot is bool) &&
+             (!('source' in data) || data.source in ['destinova', 'linkedin', 'indeed', 'web']) &&
+             (!('external_link' in data) || (data.external_link is string && data.external_link.size() < 500)) &&
+             (!('is_premium' in data) || data.is_premium is bool) &&
+             (!('status' in data) || data.status in ['published', 'draft']) &&
+             (!('created_at' in data) || (data.created_at is string && data.created_at.size() < 100));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && 
+                       hasRequiredFields(['id', 'role', 'name', 'email', 'subscription_tier', 'usage_stats']) &&
+                       isValidUser(request.resource.data) && 
+                       uidUnchanged() && 
+                       (
+                         (isOwner(userId) && request.resource.data.role in ['talent', 'dmo'] && request.resource.data.subscription_tier == 'free') || 
+                         isAdmin()
+                       );
+      allow update: if isAuthenticated() && 
+                       isValidUser(request.resource.data) && 
+                       uidNotModified() && 
+                       (
+                         (isOwner(userId) && request.resource.data.role == resource.data.role && request.resource.data.subscription_tier == resource.data.subscription_tier) || 
+                         isAdmin()
+                       );
+      allow delete: if isAdmin();
+    }
+
+    match /jobs/{jobId} {
+      allow read: if true; // Publicly readable
+      allow create: if isAuthenticated() && 
+                       hasRequiredFields(['id', 'title_translated', 'title_official', 'organization', 'location', 'type', 'tags', 'authorId']) &&
+                       isValidJob(request.resource.data) && 
+                       authorIdUnchanged() &&
+                       (
+                         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['dmo', 'admin'])
+                       );
+      allow update: if isAuthenticated() && 
+                       isValidJob(request.resource.data) && 
+                       authorIdNotModified() &&
+                       (isDocOwner() || isAdmin());
+      allow delete: if isDocOwner() || isAdmin();
+    }
+  }
+}

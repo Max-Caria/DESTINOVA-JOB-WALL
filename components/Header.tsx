@@ -72,13 +72,13 @@ const Header: React.FC<HeaderProps> = ({ onNavigate, currentView, isLoggedIn, us
 
             {isLoggedIn && userProfile ? (
                  <button 
-                    onClick={() => onNavigate('dashboard')}
-                    className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors border ${currentView === 'dashboard' ? 'bg-slate-800 border-brand-accent text-brand-accent' : 'bg-transparent border-transparent hover:bg-slate-800'}`}
+                    onClick={() => onNavigate(userProfile.role === 'admin' ? 'admin-dashboard' : 'dashboard')}
+                    className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors border ${currentView === 'dashboard' || currentView === 'admin-dashboard' ? 'bg-slate-800 border-brand-accent text-brand-accent' : 'bg-transparent border-transparent hover:bg-slate-800'}`}
                  >
-                    <div className="w-6 h-6 rounded-full bg-brand-accent flex items-center justify-center font-bold text-white text-xs">
+                    <div className="w-6 h-6 rounded-full bg-brand-accent flex items-center justify-center font-bold text-white text-xs uppercase">
                         {userProfile.name.charAt(0)}
                     </div>
-                    <span className="text-sm font-medium">Area Personale</span>
+                    <span className="text-sm font-medium">{userProfile.role === 'admin' ? 'Admin Panel' : 'Area Personale'}</span>
                 </button>
             ) : (
                 <button 

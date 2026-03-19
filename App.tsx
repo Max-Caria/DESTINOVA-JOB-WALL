@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Header from './components/Header';
 import Hero from './components/Hero';
 import JobCard from './components/JobCard';
@@ -12,11 +12,16 @@ import VoiceInput from './components/VoiceInput';
 import AuthModal from './components/AuthModal';
 import Pricing from './components/Pricing';
 import Dashboard from './components/Dashboard';
-import { JOB_DATA, ALL_TAGS } from './constants';
+import AdminDashboard from './components/AdminDashboard';
+import { ALL_TAGS } from './constants';
 import { Job, UserProfile } from './types';
 import { GoogleGenAI, Type } from "@google/genai";
+import { auth, db } from './src/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { collection, onSnapshot, doc, getDoc, setDoc } from 'firebase/firestore';
+import { handleFirestoreError, OperationType } from './src/utils/firestoreErrors';
 
-type ViewState = 'landing' | 'landing-dmo' | 'jobs' | 'post-job' | 'talent-reg' | 'talent-board' | 'dashboard';
+type ViewState = 'landing' | 'landing-dmo' | 'jobs' | 'post-job' | 'talent-reg' | 'talent-board' | 'dashboard' | 'admin-dashboard';
 
 const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<ViewState>('landing');
@@ -29,12 +34,59 @@ const App: React.FC = () => {
   const [userProfile, setUserProfile] = useState<UserProfile | undefined>(undefined);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showPricing, setShowPricing] = useState(false);
+  const [isAuthReady, setIsAuthReady] = useState(false);
   
   // Search & Jobs State
   const [searchMode, setSearchMode] = useState<'internal' | 'web'>('internal');
   const [externalJobs, setExternalJobs] = useState<Job[]>([]);
   const [isSearchingWeb, setIsSearchingWeb] = useState(false);
-  const [internalJobsData, setInternalJobsData] = useState<Job[]>(JOB_DATA);
+  const [internalJobsData, setInternalJobsData] = useState<Job[]>([]);
+
+  // Firebase Auth Listener
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        setIsLoggedIn(true);
+        try {
+          const userDocRef = doc(db, 'users', user.uid);
+          const userDocSnap = await getDoc(userDocRef);
+          if (userDocSnap.exists()) {
+            setUserProfile(userDocSnap.data() as UserProfile);
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+        }
+      } else {
+        setIsLoggedIn(false);
+        setUserProfile(undefined);
+      }
+      setIsAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Firebase Jobs Listener
+  useEffect(() => {
+    if (!isAuthReady) return;
+    
+    const unsubscribe = onSnapshot(collection(db, 'jobs'), (snapshot) => {
+      const jobs: Job[] = [];
+      snapshot.forEach((doc) => {
+        jobs.push({ id: doc.id, ...doc.data() } as Job);
+      });
+      // Sort by created_at descending (newest first)
+      jobs.sort((a, b) => {
+        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
+        return dateB - dateA;
+      });
+      setInternalJobsData(jobs);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'jobs');
+    });
+
+    return () => unsubscribe();
+  }, [isAuthReady]);
 
   // Gemini Search Functionality - Real Analysis
   const performWebSearch = async (query: string) => {
@@ -105,14 +157,20 @@ const App: React.FC = () => {
              }));
              setExternalJobs(mappedJobs);
 
-             // 3. Increment Usage Count
-             setUserProfile(prev => prev ? ({
-                 ...prev,
+             // 3. Increment Usage Count in Firestore
+             const updatedProfile = {
+                 ...userProfile,
                  usage_stats: {
-                     ...prev.usage_stats,
-                     web_searches_month: prev.usage_stats.web_searches_month + 1
+                     ...userProfile.usage_stats,
+                     web_searches_month: userProfile.usage_stats.web_searches_month + 1
                  }
-             }) : undefined);
+             };
+             try {
+                await setDoc(doc(db, 'users', userProfile.uid), updatedProfile);
+                setUserProfile(updatedProfile);
+             } catch (err) {
+                handleFirestoreError(err, OperationType.UPDATE, `users/${userProfile.uid}`);
+             }
 
          } catch (e) {
              console.error("Failed to parse Gemini response", e);
@@ -150,74 +208,52 @@ const App: React.FC = () => {
 
   const displayJobs = searchMode === 'web' ? externalJobs : filteredInternalJobs;
 
-  const handleLogin = (role: 'talent' | 'dmo') => {
+  const handleLogin = (role: 'talent' | 'dmo' | 'admin', profile: any) => {
       setIsLoggedIn(true);
-      setUserProfile({
-          id: '123',
-          role: role,
-          name: role === 'dmo' ? 'Mario Rossi (DMO)' : 'Giulia Bianchi',
-          email: 'demo@destinova.it',
-          organization: role === 'dmo' ? 'Comune di Verona' : undefined,
-          subscription_tier: 'free',
-          usage_stats: {
-              jobs_posted_month: 0,
-              web_searches_month: 0
-          },
-          my_jobs: []
-      });
+      setUserProfile(profile);
       setShowAuthModal(false);
+      
       // If DMO, go to dashboard or post job
-      if(role === 'dmo') setCurrentView('dashboard');
+      if(profile.role === 'dmo') setCurrentView('dashboard');
+      if(profile.role === 'admin') setCurrentView('admin-dashboard');
   };
 
-  const handleTalentRegistration = (data: any) => {
-      // Create user profile from registration data
-      const newProfile: UserProfile = {
-          id: `talent-${Date.now()}`,
-          role: 'talent',
-          name: `${data.firstName} ${data.lastName}`,
-          email: data.email,
-          cv_file: data.cvFile ? data.cvFile.name : undefined,
-          cv_template: data.template,
-          bio: data.bio,
-          skills: data.skills,
-          experience: data.experience || [],
-          education: data.education || [],
-          saved_jobs: [],
-          subscription_tier: 'free',
-          usage_stats: {
-              jobs_posted_month: 0,
-              web_searches_month: 0
-          }
-      };
-
-      // Automatically login
-      setIsLoggedIn(true);
-      setUserProfile(newProfile);
+  const handleTalentRegistration = async (data: any) => {
+      // With real auth, this would ideally happen after Google Sign In
+      // For now, we just close the modal if they try to register manually
+      setShowAuthModal(true);
   };
 
-  const handleSaveJob = (newJob: Job) => {
+  const handleSaveJob = async (newJob: Job) => {
       // 1. Check Login
       if (!isLoggedIn || !userProfile) {
           setShowAuthModal(true);
           return;
       }
 
-      // NOTE: Removed the 1 job limit for posting to encourage platform population as per new strategy.
-      // Limit logic is now only applied to Web/Talent Search.
+      try {
+        // Save to Firestore
+        const jobId = newJob.id.toString();
+        await setDoc(doc(db, 'jobs', jobId), {
+          ...newJob,
+          authorId: userProfile.uid,
+          created_at: new Date().toISOString()
+        });
 
-      // 3. Proceed with Save
-      setInternalJobsData([newJob, ...internalJobsData]);
-      
-      // Update User Profile (Persistence & Usage Count)
-      setUserProfile(prev => prev ? ({
-          ...prev,
-          my_jobs: [newJob, ...(prev.my_jobs || [])],
-          usage_stats: {
-              ...prev.usage_stats,
-              jobs_posted_month: prev.usage_stats.jobs_posted_month + 1
-          }
-      }) : undefined);
+        // Update User Profile (Persistence & Usage Count)
+        const updatedProfile = {
+            ...userProfile,
+            usage_stats: {
+                ...userProfile.usage_stats,
+                jobs_posted_month: userProfile.usage_stats.jobs_posted_month + 1
+            }
+        };
+        await setDoc(doc(db, 'users', userProfile.uid), updatedProfile);
+        setUserProfile(updatedProfile);
+        
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `jobs/${newJob.id}`);
+      }
   };
 
   return (
@@ -267,6 +303,14 @@ const App: React.FC = () => {
 
         {currentView === 'dashboard' && userProfile && (
            <Dashboard user={userProfile} onNavigate={setCurrentView} />
+        )}
+
+        {currentView === 'admin-dashboard' && userProfile && userProfile.role === 'admin' && (
+           <AdminDashboard 
+             onAddJobs={(jobs) => setInternalJobsData([...jobs, ...internalJobsData])} 
+             existingJobs={internalJobsData}
+             userProfile={userProfile}
+           />
         )}
 
         {currentView === 'jobs' && (

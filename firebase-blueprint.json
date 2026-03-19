@@ -1,0 +1,66 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile containing role, subscription, and specific data for talent, DMO, or admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "role": { "type": "string", "enum": ["talent", "dmo", "admin"] },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "subscription_tier": { "type": "string", "enum": ["free", "pro", "enterprise"] },
+        "usage_stats": {
+          "type": "object",
+          "properties": {
+            "jobs_posted_month": { "type": "number" },
+            "web_searches_month": { "type": "number" }
+          }
+        },
+        "organization": { "type": "string" },
+        "cv_file": { "type": "string" },
+        "cv_template": { "type": "string", "enum": ["europass", "modern", "minimal"] },
+        "bio": { "type": "string" },
+        "cover_letter": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "saved_jobs": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["id", "role", "name", "email", "subscription_tier", "usage_stats"]
+    },
+    "Job": {
+      "title": "Job",
+      "description": "A job posting.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title_translated": { "type": "string" },
+        "title_official": { "type": "string" },
+        "organization": { "type": "string" },
+        "location": { "type": "string" },
+        "type": { "type": "string" },
+        "salary_range": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "posted_ago": { "type": "string" },
+        "destinova_tip": { "type": "string" },
+        "is_hot": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["destinova", "linkedin", "indeed", "web"] },
+        "external_link": { "type": "string" },
+        "is_premium": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "created_at": { "type": "string" },
+        "authorId": { "type": "string" }
+      },
+      "required": ["id", "title_translated", "title_official", "organization", "location", "type", "tags"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores user profiles."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/Job" },
+      "description": "Stores job postings."
+    }
+  }
+}

@@ -131,12 +131,25 @@ const JobModal: React.FC<JobModalProps> = ({ job, onClose }) => {
                 <p className="text-xl font-bold text-brand-primary">{job.salary_range}</p>
             </div>
             <div className="flex w-full sm:w-auto gap-3">
-                 <button className="flex-1 sm:flex-none px-6 py-3 rounded-xl border border-slate-200 text-slate-600 font-medium hover:bg-slate-50 transition-colors">
-                    Scarica Bando PDF
-                 </button>
-                 <button className="flex-1 sm:flex-none px-8 py-3 rounded-xl bg-brand-primary text-white font-bold hover:bg-slate-800 transition-colors shadow-lg shadow-slate-200">
-                    Candidati Ora
-                 </button>
+                 {job.external_link && job.external_link !== '#' ? (
+                     <a 
+                        href={job.external_link} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="flex-1 sm:flex-none px-8 py-3 rounded-xl bg-brand-primary text-white font-bold hover:bg-slate-800 transition-colors shadow-lg shadow-slate-200 text-center"
+                     >
+                        Vai all'offerta originale
+                     </a>
+                 ) : (
+                     <>
+                         <button className="flex-1 sm:flex-none px-6 py-3 rounded-xl border border-slate-200 text-slate-600 font-medium hover:bg-slate-50 transition-colors">
+                            Scarica Bando PDF
+                         </button>
+                         <button className="flex-1 sm:flex-none px-8 py-3 rounded-xl bg-brand-primary text-white font-bold hover:bg-slate-800 transition-colors shadow-lg shadow-slate-200">
+                            Candidati Ora
+                         </button>
+                     </>
+                 )}
             </div>
         </div>
 

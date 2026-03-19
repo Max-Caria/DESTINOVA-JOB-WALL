@@ -16,6 +16,15 @@ export interface Job {
   // For saved drafts/jobs
   status?: 'published' | 'draft';
   created_at?: string;
+  // Granular Scraping Fields
+  tipologia_ente?: string;
+  scadenza?: string;
+  link_fonte_diretta?: string;
+  link_pagina_ufficiale?: string;
+  sintesi_requisiti?: string[];
+  match_corso_destinova?: string;
+  cig_protocollo?: string;
+  snippet_contesto?: string;
 }
 
 export interface Candidate {
@@ -47,7 +56,7 @@ export interface Education {
 
 export interface UserProfile {
   id: string;
-  role: 'talent' | 'dmo';
+  role: 'talent' | 'dmo' | 'admin';
   name: string;
   email: string;
   // Subscription & Usage
@@ -70,4 +79,4 @@ export interface UserProfile {
   saved_jobs?: string[]; // IDs
 }
 
-export type UserType = 'talent' | 'dmo' | 'guest';
+export type UserType = 'talent' | 'dmo' | 'admin' | 'guest';
