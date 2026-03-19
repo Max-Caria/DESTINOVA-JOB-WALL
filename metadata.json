@@ -1,0 +1,7 @@
+{
+  "name": "Destinova Job Wall",
+  "description": "A high-fidelity prototype for a specialized job board focused on Destination Management and Tourism Governance in Italy.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
